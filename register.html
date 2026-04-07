@@ -7,14 +7,14 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="container">
-    <div class="card">
+  <main class="container">
+    <section class="card">
       <div class="logo">
         <div class="logo-icon">◈</div>
         <h1>Criar Conta</h1>
       </div>
 
-      <div id="alert-box" class="alert hidden"></div>
+      <div id="alert-box" class="alert hidden" role="alert" aria-live="polite"></div>
 
       <form id="register-form" novalidate>
         <div class="field">
@@ -42,8 +42,8 @@
       </form>
 
       <p class="footer-text">Já tem uma conta? <a href="index.html">Entre aqui</a></p>
-    </div>
-  </div>
+    </section>
+  </main>
 
   <script src="auth.js"></script>
   <script src="register.js"></script>

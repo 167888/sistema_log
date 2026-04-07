@@ -1,12 +1,8 @@
 /**
  * auth.js — Módulo de autenticação, sessão e cookies
  * ====================================================
- * Gerencia: login, logout, sessão (sessionStorage),
+ * Gerencia login, cadastro, sessão (sessionStorage),
  * cookies de "lembrar" e log de acessos (localStorage).
- *
- * ⚠️  USUÁRIOS DEMO (substituir pela chamada ao backend MongoDB)
- *     Para integrar com backend real, veja as funções
- *     AuthService.login() e AuthService.fetchUser()
  */
 
 const AuthService = (() => {
@@ -14,19 +10,89 @@ const AuthService = (() => {
   /* -------------------------------------------------------
      CONFIGURAÇÃO
   ------------------------------------------------------- */
-  const SESSION_KEY   = 'auth_session';
-  const LOG_KEY       = 'access_log';
-  const COOKIE_USER   = 'remembered_user';
-  const SESSION_TTL   = 30 * 60 * 1000;   // 30 minutos
+  const SESSION_KEY     = 'auth_session';
+  const LOG_KEY         = 'access_log';
+  const COOKIE_USER     = 'remembered_user';
+  const USER_STORE_KEY  = 'auth_users';
+  const SESSION_TTL     = 30 * 60 * 1000;   // 30 minutos
 
-  /* -------------------------------------------------------
-     USUÁRIOS DEMO — remova ao integrar com MongoDB
-  ------------------------------------------------------- */
-  const DEMO_USERS = [
-    { id: '1', username: 'admin',  password: '1234',   fullname: 'Administrador' },
-    { id: '2', username: 'joao',   password: 'senha1', fullname: 'João da Silva' },
-    { id: '3', username: 'maria',  password: 'senha2', fullname: 'Maria Oliveira'},
+  const DEFAULT_USERS = [
+    { id: '1', username: 'admin', password: '1234', fullname: 'Administrador' },
+    { id: '2', username: 'joao',  password: 'senha1', fullname: 'João da Silva' },
+    { id: '3', username: 'maria', password: 'senha2', fullname: 'Maria Oliveira' },
   ];
+
+  function normalizeUsername(username = '') {
+    return username.trim().toLowerCase();
+  }
+
+  function generateUserId() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+    return `u_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  function loadUsers() {
+    try {
+      const raw = localStorage.getItem(USER_STORE_KEY);
+      if (!raw) {
+        localStorage.setItem(USER_STORE_KEY, JSON.stringify(DEFAULT_USERS));
+        return [...DEFAULT_USERS];
+      }
+      const users = JSON.parse(raw);
+      if (!Array.isArray(users) || users.length === 0) {
+        localStorage.setItem(USER_STORE_KEY, JSON.stringify(DEFAULT_USERS));
+        return [...DEFAULT_USERS];
+      }
+      return users;
+    } catch {
+      localStorage.setItem(USER_STORE_KEY, JSON.stringify(DEFAULT_USERS));
+      return [...DEFAULT_USERS];
+    }
+  }
+
+  function saveUsers(users) {
+    localStorage.setItem(USER_STORE_KEY, JSON.stringify(users));
+  }
+
+  function findUser(username) {
+    const users = loadUsers();
+    const normalized = normalizeUsername(username);
+    return users.find(user => normalizeUsername(user.username) === normalized) || null;
+  }
+
+  function createUser(fullname, username, password) {
+    const normalized = normalizeUsername(username);
+    if (!fullname.trim()) {
+      throw new Error('O nome completo é obrigatório.');
+    }
+    if (!normalized) {
+      throw new Error('O usuário é obrigatório.');
+    }
+    if (!password) {
+      throw new Error('A senha é obrigatória.');
+    }
+    if (password.length < 4) {
+      throw new Error('A senha deve ter pelo menos 4 caracteres.');
+    }
+    if (findUser(normalized)) {
+      throw new Error('Esse usuário já existe. Escolha outro nome.');
+    }
+
+    const user = {
+      id: generateUserId(),
+      username: normalized,
+      password,
+      fullname: fullname.trim(),
+      createdAt: new Date().toISOString(),
+    };
+
+    const users = loadUsers();
+    users.push(user);
+    saveUsers(users);
+    return user;
+  }
 
   /* -------------------------------------------------------
      COOKIES
@@ -93,9 +159,11 @@ const AuthService = (() => {
     try {
       const logs = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
       logs.unshift({ ...entry, timestamp: new Date().toISOString() });
-      if (logs.length > 50) logs.length = 50;       // máximo 50 entradas
+      if (logs.length > 50) logs.length = 50;
       localStorage.setItem(LOG_KEY, JSON.stringify(logs));
-    } catch { /* quota excedida, ignora */ }
+    } catch {
+      /* quota excedida, ignora */
+    }
   }
 
   function getLogs() {
@@ -122,36 +190,35 @@ const AuthService = (() => {
 
   /* -------------------------------------------------------
      AUTENTICAÇÃO PRINCIPAL
-     Para integrar MongoDB: substitua o bloco DEMO_USERS
-     por uma chamada fetch() ao seu backend PHP/Node.
   ------------------------------------------------------- */
   async function login(username, password, remember) {
-    // --- Simulação de latência de rede ---
     await new Promise(r => setTimeout(r, 600));
 
-    // --- Validação demo ---
-    const user = DEMO_USERS.find(
-      u => u.username === username.trim().toLowerCase() && u.password === password
-    );
-
-    if (!user) {
+    const user = findUser(username);
+    if (!user || user.password !== password) {
       appendLog({ username: username.trim(), status: 'error', reason: 'Credenciais inválidas' });
       throw new Error('Usuário ou senha incorretos.');
     }
 
-    // --- Sessão ---
     const session = setSession(user);
-
-    // --- Cookie "lembrar" ---
     if (remember) {
       setCookie(COOKIE_USER, user.username, 30);
     } else {
       deleteCookie(COOKIE_USER);
     }
 
-    // --- Log ---
     appendLog({ username: user.username, fullname: user.fullname, status: 'success', reason: 'Login realizado' });
+    return { user, session };
+  }
 
+  async function register(fullname, username, password, remember = false) {
+    await new Promise(r => setTimeout(r, 600));
+    const user = createUser(fullname, username, password);
+    const session = setSession(user);
+    if (remember) {
+      setCookie(COOKIE_USER, user.username, 30);
+    }
+    appendLog({ username: user.username, fullname: user.fullname, status: 'success', reason: 'Cadastro realizado' });
     return { user, session };
   }
 
@@ -194,6 +261,7 @@ const AuthService = (() => {
   ------------------------------------------------------- */
   return {
     login,
+    register,
     logout,
     getSession,
     requireAuth,
